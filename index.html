@@ -1302,6 +1302,13 @@
   .bk-drawer .candidates-drawer-head b, .bk-drawer .candidates-drawer-head .cd-count, .bk-drawer .candidates-drawer-head .cd-add, .bk-view-btn{white-space:nowrap; word-break:keep-all;}
   .bk-drawer .candidates-drawer-head .cd-count{font-size:11.5px;}
   @media(max-width:640px){ .bk-drawer .candidates-drawer-head .cd-add{padding:6px 10px; font-size:12px;} .bk-view-btn{padding:7px 12px 6px 14px; margin-right:0;} }
+
+  /* 候選清單模式 */
+  .candidates-drawer-body.cd-list-body{display:block; overflow-x:hidden; overflow-y:auto; max-height:70vh;}
+  .cd-row{cursor:pointer;}
+  .cd-row .cc-join,.cd-row .cc-place{width:auto; margin:0;}
+  .cd-row-tools{display:flex; gap:5px;} .cd-row-tools button{flex:1;}
+  .cd-own{font-size:12px; font-weight:700; color:#5AA6A0; text-align:center;}
 </style>
 </head>
 <body>
@@ -1883,6 +1890,7 @@ let publicPollTimer = null;
 let cardRegistry = {}; // renderKey -> cfg, rebuilt every calendar render
 let candidatesDrawerOpen = true;
 let bookingsDrawerOpen = false;
+let candView = 'cards'; // cards | list（候選抽屜）
 let bkView = 'cards'; // cards | list（預訂抽屜用卡片定清單睇）
 let showCover = true;
 let coverBg = null; // private cover background image
@@ -2154,6 +2162,7 @@ async function init(){
   layout = (await sget('my-layout', false)) || 'cols';
   viewMode = (await sget('my-view', false)) || 'board';
   bkView = (await sget('my-bk-view', false)) || 'cards';
+  candView = (await sget('my-cand-view', false)) || 'cards';
   wallpaper = await sget('my-wallpaper', false);
   headerImg = null; // 標題圖固定用預設
   stickers = (await sget('my-stickers', false)) || [];
@@ -3050,6 +3059,30 @@ function renderCalendarPanel(mode){
   wireStickers(mount);
 }
 
+function candidatesListHtml(mode){
+  const pool = candidatesByLabel();
+  const keys = []; pool.forEach(c=>{ const k = labelKey(c); if(!keys.includes(k)) keys.push(k); });
+  return '<div class="bk-list cd-list">' + keys.map(k=>{
+    const items = pool.filter(c=> labelKey(c)===k);
+    const col = (items[0] && items[0].color) || '';
+    const rows = items.map(c=>{
+      const pri0 = candPri(c), joined = candJoiners(c);
+      return '<div class="bk-row cd-row ' + (pri0==='must' ? 'ok' : 'todo') + '" data-cid="' + c.id + '">' +
+        '<div class="bk-row-main">' +
+          '<div class="bk-row-name">' + escapeHtml(c.name) + candBadge(c) + '</div>' +
+          (c.location ? '<div class="bk-row-when">📍 ' + escapeHtml(c.location) + '</div>' : '') +
+          ((c.more||[]).length ? '<div class="bk-row-when">🏬 ' + (1+c.more.length) + ' 間分店</div>' : '') +
+          '<div class="bk-row-mem"><span class="priority-chip ' + (pri0==='must'?'must':'nice') + '">' + (pri0==='must'?'必去':'想去') + '</span> 👥 ' + joined.length + (joined.length ? '：' + joined.map(escapeHtml).join('、') : '') + '</div>' +
+        '</div>' +
+        '<div class="bk-row-side">' +
+          (c.proposedBy===myName ? '<span class="cd-own">✓ 你發起</span>' : '<button type="button" class="cc-join ' + (joined.includes(myName)?'on':'') + '" data-cid="' + c.id + '">' + (joined.includes(myName)?'✓ 已加入（取消）':'＋ 加入') + '</button>') +
+          '<button type="button" class="cc-place" data-cid="' + c.id + '">' + (mode==='compare' ? '睇詳情' : '＋ 加入呢日') + '</button>' +
+          '<div class="cd-row-tools"><button type="button" class="cc-edit" data-cid="' + c.id + '">✎ 編輯</button><button type="button" class="cc-del" data-cid="' + c.id + '">🗑 刪除</button></div>' +
+        '</div></div>';
+    }).join('');
+    return '<div class="bk-grp cc-grouphead-l" data-k="' + escapeHtml(k) + '"><div class="bk-grp-h"' + (col ? ' style="border-bottom-color:' + col + '"' : '') + '>' + (col ? '<span class="lab-dot" style="background:' + col + '"></span> ' : '') + (k ? escapeHtml(k) : '未分類') + '<span>' + items.length + ' 個</span></div>' + rows + '</div>';
+  }).join('') + '</div>';
+}
 function candidatesDrawerHtml(mode){
   let _lk = '\u0000';
   const chips = candidatesByLabel().map(c=>{
@@ -3076,7 +3109,7 @@ function candidatesDrawerHtml(mode){
   const jumpNav = cats.length>1 ? `<div class="cd-jumps"><button type="button" class="cd-jump" data-k="*">全部 <b>${candPool().length}</b></button>${cats.map(e=>`<button type="button" class="cd-jump" data-k="${escapeHtml(e.k)}"><span class="lab-dot" style="background:${e.color||'#fff'}"></span>${e.k ? escapeHtml(e.k) : '未分類'} <b>${e.n}</b></button>`).join('')}</div>` : '';
   const hint = mode==='compare'
     ? '比對版淨係睇，撳「睇詳情」，撳「睇詳情」會開返新增行程視窗自己揀日子。'
-    : '掂住張卡拖去下面表度個空格，或者撳「＋ 加入呢日」揀日子時間。';
+    : (candView==='list' ? '撳「＋ 加入呢日」揀日子時間；撳一行可以睇／改資料。' : '掂住張卡拖去下面表度個空格，或者撳「＋ 加入呢日」揀日子時間。');
   return `
     <div class="candidates-drawer ${candidatesDrawerOpen?'':'collapsed'}" id="candidates-drawer">
       <div class="candidates-drawer-head">
@@ -3084,12 +3117,13 @@ function candidatesDrawerHtml(mode){
         <b>候選地點</b>
         <span class="cd-count">${candPool().length} 個</span>
         <div class="spacer"></div>
+        <button type="button" class="bk-view-btn" id="cd-view">${candView==='list' ? '🗂 卡片' : '📋 清單'}</button>
         <button type="button" class="cd-add" id="cd-add">＋ 加候選</button>
       </div>
       <div class="candidates-drawer-hint">${hint}</div>
       ${jumpNav}
-      <div class="candidates-drawer-body">
-        ${candPool().length ? chips : `<div class="candidates-drawer-empty">未有候選地點，撳右上角「＋ 加候選」加返啲想去但未決定日期嘅地方。</div>`}
+      <div class="candidates-drawer-body${candView==='list' ? ' cd-list-body' : ''}">
+        ${candPool().length ? (candView==='list' ? candidatesListHtml(mode) : chips) : `<div class="candidates-drawer-empty">未有候選地點，撳右上角「＋ 加候選」加返啲想去但未決定日期嘅地方。</div>`}
       </div>
     </div>`;
 }
@@ -3101,6 +3135,10 @@ function wireCandidatesDrawer(mode){
   if(!drawer) return;
   drawer.querySelectorAll('.cd-jump').forEach(b=> b.onclick = ()=>{
     const body = drawer.querySelector('.candidates-drawer-body');
+    if(candView==='list'){
+      const g = b.dataset.k==='*' ? null : Array.from(body.querySelectorAll('.cc-grouphead-l')).find(h=> h.dataset.k===b.dataset.k);
+      (g || body).scrollIntoView({ behavior:'smooth', block:'start' }); return;
+    }
     const t = b.dataset.k==='*' ? null : Array.from(body.querySelectorAll('.cc-grouphead')).find(h=> h.dataset.k===b.dataset.k);
     const left = t ? body.scrollLeft + t.getBoundingClientRect().left - body.getBoundingClientRect().left - 14 : 0;
     body.scrollTo({ left: Math.max(0, left), behavior:'smooth' });
@@ -3111,6 +3149,8 @@ function wireCandidatesDrawer(mode){
     renderCalendarPanel(mode);
   };
   mount.querySelector('#cd-add').onclick = ()=> openCandidateModal(null);
+  const cdv = mount.querySelector('#cd-view');
+  if(cdv) cdv.onclick = async ()=>{ candView = candView==='list' ? 'cards' : 'list'; candidatesDrawerOpen = true; await sset('my-cand-view', candView, false); renderCalendarPanel(mode); };
 
   mount.querySelectorAll('.cc-join').forEach(btn=>{
     btn.onclick = async (e)=>{
@@ -3129,7 +3169,7 @@ function wireCandidatesDrawer(mode){
     };
   });
 
-  mount.querySelectorAll('.candidate-chip').forEach(chip=>{
+  mount.querySelectorAll('.candidate-chip, .cd-row').forEach(chip=>{
     chip.addEventListener('click', (e)=>{
       if(e.target.closest('button,a')) return;
       const c = candidates.find(x=>x.id===chip.dataset.cid); if(c) openCandidateModal(c);
