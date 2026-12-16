@@ -1313,6 +1313,7 @@
   .cd-row .cc-join,.cd-row .cc-place{width:auto; margin:0;}
   .cd-row-tools{display:flex; gap:5px;} .cd-row-tools button{flex:1;}
   .cd-own{font-size:12px; font-weight:700; color:#5AA6A0; text-align:center;}
+  .bk-mem-opt.locked{opacity:.75; cursor:default;}
 </style>
 </head>
 <body>
@@ -3079,7 +3080,7 @@ function candidatesListHtml(mode){
           '<div class="bk-row-mem"><span class="priority-chip ' + (pri0==='must'?'must':'nice') + '">' + (pri0==='must'?'必去':'想去') + '</span> 👥 ' + joined.length + (joined.length ? '：' + joined.map(escapeHtml).join('、') : '') + '</div>' +
         '</div>' +
         '<div class="bk-row-side">' +
-          (c.proposedBy===myName ? '<span class="cd-own">✓ 你發起</span>' : '<button type="button" class="cc-join ' + (joined.includes(myName)?'on':'') + '" data-cid="' + c.id + '">' + (joined.includes(myName)?'✓ 已加入（取消）':'＋ 加入') + '</button>') +
+          (c.proposedBy===myName ? '<span class="cd-own">✓ 你發起</span>' : '<button type="button" class="cc-join ' + (joined.includes(myName)?'on':'') + '" data-cid="' + c.id + '">' + (joined.includes(myName)?'✓ 已參加（取消）':'＋ 參加') + '</button>') +
           '<button type="button" class="cc-place" data-cid="' + c.id + '">' + (mode==='compare' ? '睇詳情' : '＋ 加入呢日') + '</button>' +
           '<div class="cd-row-tools"><button type="button" class="cc-edit" data-cid="' + c.id + '">✎ 編輯</button><button type="button" class="cc-del" data-cid="' + c.id + '">🗑 刪除</button></div>' +
         '</div></div>';
@@ -3102,8 +3103,8 @@ function candidatesDrawerHtml(mode){
         ${(c.more||[]).length ? `<div class="cc-loc">🏬 ${1+c.more.length} 間分店</div>` : ''}
         ${chipsVote ? `<div class="cc-votes">${chipsVote}</div>` : ''}
         ${c.proposedBy===myName
-          ? `<div class="cc-owner">✓ 你係發起人（自動加入）</div>`
-          : `<button type="button" class="cc-join ${candJoiners(c).includes(myName)?'on':''}" data-cid="${c.id}">${candJoiners(c).includes(myName)?'✓ 已加入（取消）':'＋ 加入'}</button>`}
+          ? `<div class="cc-owner">✓ 你係發起人（自動參加）</div>`
+          : `<button type="button" class="cc-join ${candJoiners(c).includes(myName)?'on':''}" data-cid="${c.id}">${candJoiners(c).includes(myName)?'✓ 已參加（取消）':'＋ 參加'}</button>`}
         <button type="button" class="cc-place" data-cid="${c.id}">${mode==='compare' ? '睇詳情' : '＋ 加入呢日'}</button>
         <div class="cc-tools"><button type="button" class="cc-edit" data-cid="${c.id}">✎ 編輯</button><button type="button" class="cc-del" data-cid="${c.id}">🗑 刪除</button></div>
       </div>`;
@@ -4541,26 +4542,51 @@ function candJoiners(c){
   if(Array.isArray(c.joined)) c.joined.forEach(add); else Object.keys(c.votes||{}).forEach(add);
   return out;
 }
-function joinBlockHtml(gid){
-  const g = groupItems.find(x=>x.id===gid);
-  if(!g) return '';
-  const ps = g.participants || [];
-  const joined = ps.includes(myName);
-  const isOwner = g.owner===myName;
-  return `<div class="field join-block" data-gid="${gid}"><label>👥 參加者（${ps.length} 人）</label><div>${ps.length ? ps.map(escapeHtml).join('、') : '未有人參加'}</div>${isOwner ? '<div style="font-size:12px;color:var(--ink-soft);margin-top:4px;">✓ 你係發起人，自動參加</div>' : `<button type="button" class="ghost-btn jb-toggle">${joined ? '✓ 已參加（撳取消）' : '＋ 我去'}</button>`}</div>`;
+/* 參加者：可以幫其他人剔「去／唔去」（kind: 'g' 行程活動 / 'c' 候選地點） */
+function pickList(kind, id){
+  if(kind==='c'){ const c = candidates.find(x=>x.id===id); return c ? { ps: candJoiners(c), lock: c.proposedBy } : null; }
+  const g = groupItems.find(x=>x.id===id); return g ? { ps: g.participants||[], lock: g.owner } : null;
+}
+function joinBlockHtml(id, kind){
+  kind = kind || 'g';
+  const L = pickList(kind, id);
+  if(!L) return '';
+  const names = allNames().map(m=>m.name);
+  L.ps.forEach(n=>{ if(!names.includes(n)) names.push(n); });
+  return `<div class="field join-block" data-gid="${id}" data-kind="${kind}">
+    <label>👥 參加者（${L.ps.length} 人）· 撳個名就可以幫佢剔「去／唔去」</label>
+    <div class="bk-quick"><button type="button" class="jb-all">全部人</button><button type="button" class="jb-me">只有我</button></div>
+    <div class="bk-mem-pick jb-pick">${names.map(n=>`<button type="button" class="bk-mem-opt${L.ps.includes(n)?' on':''}${n===L.lock?' locked':''}" data-name="${escapeHtml(n)}">${bkAvHtml(n)}<span>${L.ps.includes(n)?'✓ ':''}${escapeHtml(n)}${n===L.lock?'（發起）':''}</span></button>`).join('')}</div>
+  </div>`;
 }
 function wireJoinBlock(overlay){
-  const b = overlay.querySelector('.jb-toggle');
-  if(!b) return;
-  const gid = overlay.querySelector('.join-block').dataset.gid;
-  b.onclick = async ()=>{
-    const it = groupItems.find(x=>x.id===gid); if(!it) return;
-    it.participants = it.participants || [];
-    const i = it.participants.indexOf(myName);
-    if(i>=0) it.participants.splice(i,1); else it.participants.push(myName);
-    await sset('group-items', groupItems, true);
-    overlay.remove(); renderApp();
+  const blk = overlay.querySelector('.join-block');
+  if(!blk) return;
+  const id = blk.dataset.gid, kind = blk.dataset.kind || 'g';
+  const apply = async (fn)=>{
+    if(kind==='c'){
+      const c = candidates.find(x=>x.id===id); if(!c) return;
+      if(!Array.isArray(c.joined)) c.joined = candJoiners(c).filter(n=> n!==c.proposedBy);
+      fn(c.joined, c.proposedBy);
+      c.joined = c.joined.filter(n=> n!==c.proposedBy);
+      await sset('candidates', candidates, true);
+    }else{
+      const it = groupItems.find(x=>x.id===id); if(!it) return;
+      it.participants = it.participants || [];
+      fn(it.participants, it.owner);
+      if(it.owner && !it.participants.includes(it.owner)) it.participants.unshift(it.owner);
+      await sset('group-items', groupItems, true);
+    }
+    const nb = document.createElement('div'); nb.innerHTML = joinBlockHtml(id, kind);
+    blk.replaceWith(nb.firstElementChild); wireJoinBlock(overlay);
+    try{ renderApp(); }catch(e){}
   };
+  blk.querySelectorAll('.jb-pick .bk-mem-opt').forEach(b=> b.onclick = ()=>{
+    const n = b.dataset.name; if(b.classList.contains('locked')) return;
+    apply(arr=>{ const i = arr.indexOf(n); if(i>=0) arr.splice(i,1); else arr.push(n); });
+  });
+  blk.querySelector('.jb-all').onclick = ()=> apply(arr=>{ allNames().forEach(m=>{ if(!arr.includes(m.name)) arr.push(m.name); }); });
+  blk.querySelector('.jb-me').onclick = ()=> apply((arr,lock)=>{ arr.length = 0; arr.push(myName); if(lock && lock!==myName) arr.push(lock); });
 }
 function openViewModal(cfg){
   const overlay = document.createElement('div');
@@ -5017,9 +5043,9 @@ function renderCandidatesPanel(){
         ${c.notes ? `<div class="candidate-notes">${linkify(c.notes)}</div>` : ''}
         <div class="candidate-meta">由 ${escapeHtml(c.proposedBy)} 提出${c.tag ? ` · <span class="lab-dot" style="background:${c.color||'#fff'}"></span>${escapeHtml(c.tag)}` : ''}${normIg(c.igUrl) ? ` · <a href="${escapeHtml(normIg(c.igUrl))}" target="_blank" rel="noopener">📷 IG</a>` : ''}</div>
         <div class="vote-chips"><span class="priority-chip ${pri==='must'?'must':'nice'}">${pri==='must'?'必去':'想去'}</span></div>
-        <div class="cand-who">👥 ${joiners.length} 人加入：${joiners.map(escapeHtml).join('、')}</div>
+        <div class="cand-who">👥 ${joiners.length} 人參加：${joiners.map(escapeHtml).join('、')}</div>
         <div class="candidate-actions">
-          ${isOwner ? '' : `<button type="button" class="vote-nice cand-join ${iJoined?'on':''}" data-cid="${c.id}">${iJoined?'✓ 已加入（取消）':'＋ 加入'}</button>`}
+          ${isOwner ? '' : `<button type="button" class="vote-nice cand-join ${iJoined?'on':''}" data-cid="${c.id}">${iJoined?'✓ 已參加（取消）':'＋ 參加'}</button>`}
           <button type="button" class="schedule-btn" data-cid="${c.id}" data-act="schedule">加入行程</button>
           <button type="button" class="edit-btn" data-cid="${c.id}" data-act="edit">✎ 編輯</button>
           <button type="button" class="remove-btn" data-cid="${c.id}" data-act="remove">🗑 刪除</button>
@@ -5100,8 +5126,9 @@ function openCandidateModal(existing){
         <div class="field"><label>Instagram 連結（可留空）</label><input type="text" id="c-ig" placeholder="貼上 IG 連結或 @帳號" value="${ex ? escapeHtml(ex.igUrl||'') : ''}"><div id="c-ig-btn">${igBtnHtml(normIg(ex ? (ex.igUrl||'') : ''))}</div></div>
         ${labelFieldsHtml(ex ? ex.tag : '', ex ? ex.color : '')}
         <div class="field"><label>相片（最多 4 張，加入行程時會一齊帶過去）</label><div class="photo-row" id="c-photo-row"></div><input type="file" id="c-photo-input" accept="image/*" multiple style="display:none;"></div>
+        ${ex ? joinBlockHtml(ex.id, 'c') : ''}
         <div class="field">
-          <label>優先度（淨係發起人揀，其他人只需要㩒「加入」）</label>
+          <label>優先度（淨係發起人揀，其他人只需要㩒「參加」）</label>
           ${canSetPri ? `<div class="priority-radio">
             <label><input type="radio" name="c-pri" value="must" ${myPri==='must'?'checked':''}>必去</label>
             <label><input type="radio" name="c-pri" value="nice" ${myPri==='nice'?'checked':''}>想去（冇咩所謂）</label>
@@ -5120,6 +5147,7 @@ function openCandidateModal(existing){
   overlay.querySelector('#c-cancel').onclick = close;
   overlay.addEventListener('mousedown', (e)=>{ if(e.target===overlay) close(); });
   const lab = wireLabelFields(overlay, ex ? (ex.tag||'') : '', ex ? (ex.color||'') : '');
+  wireJoinBlock(overlay);
   wireNoteLinks(overlay, '#c-notes');
   { const igIn = overlay.querySelector('#c-ig'), igBox = overlay.querySelector('#c-ig-btn'); if(igIn && igBox) igIn.addEventListener('input', ()=>{ igBox.innerHTML = igBtnHtml(normIg(igIn.value)); }); }
   let more = ((ex && ex.more) || []).map(m=> Object.assign({}, m));
