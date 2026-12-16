@@ -867,6 +867,7 @@
   .lv-dname b{background:rgba(224,175,46,.28); padding:1px 8px; border-radius:8px;}
   .lv-copy, .lv-add, .lv-chip{font-size:11px; padding:3px 9px; border-radius:999px; border:1.2px solid var(--line-strong); background:#fff; color:var(--ink-soft); cursor:pointer;}
   .lv-bk{font-size:12px; color:var(--ink-soft); margin:2px 0;}
+  .lv-bkw{color:var(--ink); font-weight:800;}
   .lv-seg{margin-top:12px;}
   .lv-seghead{display:flex; align-items:center; gap:8px; font-weight:800; font-size:13px; color:var(--blue-deep); border-bottom:1.5px dashed var(--line-strong); padding-bottom:3px; margin-bottom:4px;}
   .lv-seghead em{font-style:normal; font-weight:500; font-size:11px; color:var(--ink-soft);}
@@ -2485,6 +2486,9 @@ function buildDayItems(mode, dateStr){
     gVis().filter(x=>x.date===dateStr && (x.participants||[]).includes(myName)).forEach(it=>{
       pushGroup(it, {editable:false, showJoin:true, leftPct:54, widthPct:44, ownerTag:'已參加', ownerSmall:true, showWho:false});
     });
+    bkAutoFor(dateStr).filter(x=>x.participants.includes(myName)).forEach(it=>{
+      pushGroup(it, {editable:false, showJoin:false, key:'g:'+it.id, leftPct:54, widthPct:44, ownerTag:'🎫 預訂', ownerSmall:true, showWho:false, autoWho: it.autoWho, autoBk: it.autoBk});
+    });
   }
   else if(mode==='group'){
     const sp = selPlans(), two = sp.length>1; const PL = two?66:(R?52:58), PW = two?33:(R?46:40);
@@ -2492,6 +2496,9 @@ function buildDayItems(mode, dateStr){
     const pToday = personalItems.filter(x=>x.date===dateStr && !x.backup);
     gAll.forEach(it=>{ const k = sp.indexOf(planOf(it));
       pushGroup(it, {editable:true, showJoin:true, leftPct: two ? 1+k*32 : 2, widthPct: two ? 31 : (R?46:54), conflict: !it.backup && pToday.some(p=>overlaps(p,it)), colorClass: two ? 'group plan-'+(k?'b':'a') : 'group', ownerTag: two ? (it.owner||'')+' · '+planName(planOf(it)) : it.owner});
+    });
+    bkAutoFor(dateStr).forEach(it=>{
+      pushGroup(it, {editable:false, showJoin:false, key:'g:'+it.id, leftPct: two ? 1 : 2, widthPct: two ? 31 : (R?46:54), ownerTag:'🎫 預訂', colorClass: two ? 'group plan-a' : 'group', autoWho: it.autoWho, autoBk: it.autoBk});
     });
     personalItems.filter(x=>x.date===dateStr).forEach(it=>{
       pushPersonal(it, {editable:true, leftPct:PL, widthPct:PW, ownerTag:'你的個人行程', conflict: !it.backup && gToday.some(g=>overlaps(g,it))});
@@ -2511,7 +2518,7 @@ function buildDayItems(mode, dateStr){
   }
   else if(mode==='compare'){
     const mine = personalItems.filter(x=>x.date===dateStr && !x.backup).map(it=>({it}));
-    const team = groupItems.filter(x=>x.date===dateStr && planOf(x)===selPlans()[0] && !x.backup).map(it=>({it}));
+    const team = groupItems.filter(x=>x.date===dateStr && planOf(x)===selPlans()[0] && !x.backup).map(it=>({it})).concat(bkAutoFor(dateStr).map(it=>({it})));
     mine.forEach(m=>{
       team.forEach(t=>{
         if(overlaps(m.it, t.it)){ m.conflict = true; t.conflict = true; }
@@ -2521,7 +2528,7 @@ function buildDayItems(mode, dateStr){
       pushPersonal(m.it, {editable:true, leftPct:3, widthPct:44, conflict:!!m.conflict});
     });
     team.forEach(t=>{
-      pushGroup(t.it, {editable:false, leftPct:53, widthPct:44, conflict:!!t.conflict, ownerTag:t.it.owner});
+      pushGroup(t.it, Object.assign({editable:false, leftPct:53, widthPct:44, conflict:!!t.conflict, ownerTag:t.it.owner}, t.it.autoBk ? {key:'g:'+t.it.id, autoWho:t.it.autoWho, autoBk:t.it.autoBk, ownerTag:'🎫 預訂'} : {}));
     });
   }
   return list;
@@ -2613,6 +2620,7 @@ function itemCardHtml(cfg){
       <div class="item-title">${cfg.type==='transit' ? (trCh ? trMode(trCh.mode).i : '🚌') + ' ' : ''}${cfg.pri==='must' ? '★ ' : ''}${escapeHtml(cfg.title)}${(+cfg.duration<=45 && cfg.location) ? ` <span class="it-inl">📍${escapeHtml(cfg.location)}</span>` : ''}</div>
       ${trLine}
       ${(cfg.location && !(+cfg.duration<=45)) ? `<div class="item-loc">📍 ${escapeHtml(cfg.location)}</div>` : ''}
+      ${cfg.autoWho ? `<div class="item-loc">👥 ${cfg.autoWho.map(escapeHtml).join('、')}</div>` : ''}
       ${tagHtml}
       ${photos ? `<div class="item-photos">${photos}</div>` : ''}
       ${joinHtml}
@@ -2703,6 +2711,7 @@ function lvItemHtml(cfg){
     '<div class="lv-time">' + cfg.time + '<small>–' + end + '</small></div>' +
     '<div class="lv-main">' +
       '<div class="lv-title">' + (cfg.pri==='must' ? '★ ' : '') + escapeHtml(cfg.title) + (cfg.backup ? '<span class="lv-iftag">⏳ if 有時間</span>' : '') + tagHtml + '</div>' +
+      (cfg.autoWho ? '<div class="lv-loc">👥 ' + cfg.autoWho.map(escapeHtml).join('、') + '</div>' : '') +
       (cfg.location ? '<div class="lv-loc">📍 ' + escapeHtml(cfg.location) + '</div>' : '') +
       (cfg.notes ? '<div class="lv-notes">' + linkify(cfg.notes) + '</div>' : '') +
       (cfg.editable
@@ -2795,7 +2804,9 @@ function renderListPanel(mode){
     const bks = bookingsOn(dateStr).map(r=>{
       const b = r.b, t = bkType(b.type);
       const lab = b.type==='hotel' ? (r.role==='in' ? '入住' : r.role==='out' ? '退房' : '住') : (b.time||'');
-      return '<div class="lv-bk">' + t.icon + ' ' + escapeHtml(lab) + ' ' + escapeHtml(b.name||t.label) + '</div>';
+      const ms = Array.isArray(b.members) ? b.members : [];
+      const who = !ms.length ? '' : (ms.length >= getMembers().length && ms.length>1 ? '全部人' : ms.map(escapeHtml).join('、'));
+      return '<div class="lv-bk">' + t.icon + ' ' + (who ? '<b class="lv-bkw">' + who + '：</b>' : '') + escapeHtml(lab) + ' ' + escapeHtml(b.name||t.label) + '</div>';
     }).join('');
     return '<section class="lv-day" data-date="' + dateStr + '" data-idx="' + idx + '">' +
       '<div class="lv-dayhead"><div class="lv-dname"><b>Day ' + (idx+1) + '</b> · ' + (d.getMonth()+1) + '.' + d.getDate() + '（週' + DOW[d.getDay()] + '）</div>' +
@@ -4589,6 +4600,7 @@ function wireJoinBlock(overlay){
   blk.querySelector('.jb-me').onclick = ()=> apply((arr,lock)=>{ arr.length = 0; arr.push(myName); if(lock && lock!==myName) arr.push(lock); });
 }
 function openViewModal(cfg){
+  if(cfg && cfg.autoBk){ const bb = bookings.find(x=>x.id===cfg.autoBk); if(bb){ openBookingModal(bb); return; } }
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
   const photos = (cfg.photos||[]).map(p=>`<div class="photo-thumb"><img src="${p}"></div>`).join('');
@@ -5295,6 +5307,14 @@ function bkWhen(b){
 function bkItemTitle(b){ const t = bkType(b.type); return t.icon+' '+(b.type==='hotel' ? '入住 ' : '')+(b.name||t.label); }
 function bkItemDuration(b){ return b.type==='hotel' ? 30 : (b.type==='flight' ? 120 : 60); }
 function bkItemNotes(b){ return [b.ref ? '訂單：'+b.ref : '', b.notes||''].filter(Boolean).join('\n'); }
+/* 預訂自動上時間表：有日期＋時間＋剔咗成員、而且未手動加入行程嘅預訂 */
+function bkAutoFor(dateStr){
+  return bookings.filter(b=> b.date===dateStr && b.time && Array.isArray(b.members) && b.members.length && !bkInItinerary(b)).map(b=>{
+    const pl = bkItemPlace(b);
+    return { id:'bk:'+b.id, autoBk:b.id, title:bkItemTitle(b), date:b.date, time:b.time, duration:bkItemDuration(b),
+      location:pl.location, address:pl.address, mapUrl:pl.mapUrl, notes:bkItemNotes(b), photos:[], tag:bkType(b.type).label, color:'', owner:b.by||'', participants:b.members.slice(), autoWho:b.members.slice() };
+  });
+}
 function bkInItinerary(b){ return groupItems.some(x=>x.fromBooking===b.id) || personalItems.some(x=>x.fromBooking===b.id); }
 function sortedBookings(){
   return bookings.slice().sort((a,b)=> ((a.date||'9999')+(a.time||'')).localeCompare((b.date||'9999')+(b.time||'')));
