@@ -2133,11 +2133,11 @@ function seedDemo0(){
     { id:'b1', type:'hotel', name:'新宿 Granbell 酒店', date:d1, time:'15:00', outTime:'11:00', nights:2, ref:'AB123456', notes:'免費取消到出發前 3 日', booked:true, by:'阿明', members:['阿明','小美','阿傑','Ken'],
       places:{ at:{ location:'', address:'東京都新宿區歌舞伎町 2-14-5', mapUrl:'https://www.google.com/maps/search/?api=1&query=Hotel+Gracery+Shinjuku' } } },
     { id:'b2', type:'hotel', name:'上野 APA 酒店', date:d3, time:'', nights:1, ref:'', notes:'', booked:false, by:'小美', members:['小美','阿明'] },
-    { id:'b3', type:'flight', name:'香港 → 東京 CX 500', date:d1, time:'08:30', nights:0, ref:'KX9P2L', notes:'', booked:true, by:'阿明', members:['阿明','小美','阿傑'],
+    { id:'b3', type:'flight', name:'香港 → 東京 CX 500', date:d1, time:'08:30', dur:230, nights:0, ref:'KX9P2L', notes:'', booked:true, by:'阿明', members:['阿明','小美','阿傑'],
       places:{ from:{ location:'香港國際機場', address:'', mapUrl:'' }, to:{ location:'成田國際機場', address:'千葉縣成田市古込 1-1', mapUrl:'' } } },
-    { id:'b4', type:'train', name:'成田特快 N\u2019EX 往新宿', date:d1, time:'13:10', nights:0, ref:'', notes:'', booked:false, by:'阿傑', members:['阿傑','Ken'],
+    { id:'b4', type:'train', name:'成田特快 N\u2019EX 往新宿', date:d1, time:'13:10', dur:50, nights:0, ref:'', notes:'', booked:false, by:'阿傑', members:['阿傑','Ken'],
       places:{ from:{ location:'成田機場站', address:'', mapUrl:'' }, to:{ location:'新宿站', address:'東京都新宿區新宿 3-38-1', mapUrl:'https://www.google.com/maps/search/?api=1&query=Shinjuku+Station' } } },
-    { id:'b5', type:'ferry', name:'橫濱 灣區遊船', date:d2, time:'18:00', nights:0, ref:'', notes:'', booked:true, by:'小美', members:['小美'] }
+    { id:'b5', type:'ferry', name:'橫濱 灣區遊船', date:d2, time:'18:00', dur:90, nights:0, ref:'', notes:'', booked:true, by:'小美', members:['小美'] }
   ]);
 }
 async function init(){
@@ -2806,7 +2806,7 @@ function renderListPanel(mode){
       const lab = b.type==='hotel' ? (r.role==='in' ? '入住'+(b.time?' '+b.time:'') : r.role==='out' ? '退房'+(b.outTime?' '+b.outTime:'') : '住') : (b.time||'');
       const ms = Array.isArray(b.members) ? b.members : [];
       const who = !ms.length ? '' : (ms.length >= getMembers().length && ms.length>1 ? '全部人' : ms.map(escapeHtml).join('、'));
-      return '<div class="lv-bk">' + t.icon + ' ' + (who ? '<b class="lv-bkw">' + who + '：</b>' : '') + escapeHtml(lab) + ' ' + escapeHtml(b.name||t.label) + '</div>';
+      return '<div class="lv-bk">' + t.icon + ' ' + (who ? '<b class="lv-bkw">' + who + '：</b>' : '') + escapeHtml(lab) + ' ' + escapeHtml(b.name||t.label) + (b.type!=='hotel' && +b.dur>0 ? ' <span class="lv-bkw" style="font-weight:600;opacity:.7">⏱' + bkDurTxt(b.dur) + (bkArrive(b)?' → '+bkArrive(b):'') + '</span>' : '') + '</div>';
     }).join('');
     return '<section class="lv-day" data-date="' + dateStr + '" data-idx="' + idx + '">' +
       '<div class="lv-dayhead"><div class="lv-dname"><b>Day ' + (idx+1) + '</b> · ' + (d.getMonth()+1) + '.' + d.getDate() + '（週' + DOW[d.getDay()] + '）</div>' +
@@ -5302,10 +5302,12 @@ function bkWhen(b){
     const n = Math.max(1, +b.nights||1);
     return `📅 入住 ${bkMD(b.date)}${b.time?' '+escapeHtml(b.time):''} → 退房 ${bkMD(addDays(b.date, n))}${b.outTime?' '+escapeHtml(b.outTime):''} · <b>${n} 晚</b>`;
   }
-  return `📅 ${bkMD(b.date)}${b.time?' · 🕒 <b>'+escapeHtml(b.time)+'</b>':''}`;
+  return `📅 ${bkMD(b.date)}${b.time?' · 🕒 <b>'+escapeHtml(b.time)+'</b>':''}${+b.dur>0?' · ⏱ '+bkDurTxt(b.dur)+(bkArrive(b)?' → 抵達 '+bkArrive(b):''):''}`;
 }
 function bkItemTitle(b){ const t = bkType(b.type); return t.icon+' '+(b.type==='hotel' ? '入住 ' : '')+(b.name||t.label); }
-function bkItemDuration(b){ return b.type==='hotel' ? 30 : (b.type==='flight' ? 120 : 60); }
+function bkItemDuration(b){ if(b.type!=='hotel' && +b.dur>0) return +b.dur; return b.type==='hotel' ? 30 : (b.type==='flight' ? 120 : 60); }
+function bkDurTxt(m){ m=+m||0; if(m<=0) return ''; const h=Math.floor(m/60), r=m%60; return (h?h+'小時':'')+(r?r+'分':''); }
+function bkArrive(b){ if(b.type==='hotel' || !b.time || !(+b.dur>0)) return ''; const [h,m]=b.time.split(':').map(Number); const t=h*60+m+(+b.dur); const p=n=>String(n).padStart(2,'0'); return p(Math.floor(t/60)%24)+':'+p(t%60)+(t>=1440?'（+1日）':''); }
 function bkItemNotes(b){ return [b.ref ? '訂單：'+b.ref : '', b.notes||''].filter(Boolean).join('\n'); }
 /* 預訂自動上時間表：有日期＋時間＋剔咗成員、而且未手動加入行程嘅預訂 */
 function bkAutoFor(dateStr){
@@ -5674,6 +5676,9 @@ function openBookingModal(existing){
           <div class="field"><label id="b-date-l">日期</label><input type="date" id="b-date" value="${ex ? (ex.date||'') : (trip && trip.startDate || '')}"></div>
           <div class="field"><label id="b-time-l">時間</label><input type="time" id="b-time" value="${ex ? (ex.time||'') : ''}"></div>
         </div>
+        <div class="field" id="b-dur-w"><label>搭幾耐（車程／航程／船程，可留空）</label>
+          <div class="bk-grid"><div style="display:flex;align-items:center;gap:6px;"><input type="number" id="b-dur-h" min="0" max="99" placeholder="0" value="${ex && +ex.dur>0 ? Math.floor(ex.dur/60) : ''}" style="flex:1;min-width:0;"> 小時</div><div style="display:flex;align-items:center;gap:6px;"><input type="number" id="b-dur-m" min="0" max="59" step="5" placeholder="0" value="${ex && +ex.dur>0 ? ex.dur%60 : ''}" style="flex:1;min-width:0;"> 分鐘</div></div>
+        </div>
         <div class="bk-grid" id="b-nights-w"><div class="field"><label>住幾多晚</label><input type="number" id="b-nights" min="1" max="30" value="${ex && ex.nights ? ex.nights : 1}"></div><div class="field"><label>退房時間（可留空）</label><input type="time" id="b-outtime" value="${ex ? (ex.outTime||'') : ''}"></div></div>
         <div class="field"><label>訂單編號（可留空）</label><input type="text" id="b-ref" value="${ex ? escapeHtml(ex.ref||'') : ''}"></div>
         <div class="field"><label>備註（可留空）</label><textarea id="b-notes" placeholder="例如：幾號登機口、免費取消限期…">${ex ? escapeHtml(ex.notes||'') : ''}</textarea></div>
@@ -5709,6 +5714,7 @@ function openBookingModal(existing){
     overlay.querySelector('#b-date-l').textContent = hotel ? '入住日期' : '出發日期';
     overlay.querySelector('#b-time-l').textContent = hotel ? '入住時間（可留空）' : '出發時間（幾點）';
     overlay.querySelector('#b-nights-w').style.display = hotel ? '' : 'none';
+    overlay.querySelector('#b-dur-w').style.display = hotel ? 'none' : '';
   };
   overlay.querySelectorAll('input[name="b-type"]').forEach(r=> r.addEventListener('change', sync));
   sync();
@@ -5775,6 +5781,7 @@ function openBookingModal(existing){
       type, name, places,
       date: overlay.querySelector('#b-date').value,
       time: overlay.querySelector('#b-time').value,
+      dur: type==='hotel' ? 0 : Math.max(0, Math.min(5999, (parseInt(overlay.querySelector('#b-dur-h').value)||0)*60 + (parseInt(overlay.querySelector('#b-dur-m').value)||0))),
       outTime: type==='hotel' ? overlay.querySelector('#b-outtime').value : '',
       nights: type==='hotel' ? Math.max(1, Math.min(30, parseInt(overlay.querySelector('#b-nights').value)||1)) : 0,
       ref: overlay.querySelector('#b-ref').value.trim(),
