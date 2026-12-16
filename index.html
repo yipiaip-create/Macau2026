@@ -2130,7 +2130,7 @@ function seedDemo0(){
     { id:'c3', name:'蟹道樂 本店', location:'道頓堀', notes:'', proposedBy:'阿明', pri:'must', joined:['小美'], tag:'必食', color:'#E0AF2E', address:'大阪市中央區道頓堀 1-6-18', more:[ { id:'m1', address:'大阪市北區梅田 1-1' }, { id:'m2', address:'東京都新宿區歌舞伎町 1-2' } ], addedAt:3 }
   ]);
   lsSet('s:bookings', [
-    { id:'b1', type:'hotel', name:'新宿 Granbell 酒店', date:d1, time:'15:00', nights:2, ref:'AB123456', notes:'免費取消到出發前 3 日', booked:true, by:'阿明', members:['阿明','小美','阿傑','Ken'],
+    { id:'b1', type:'hotel', name:'新宿 Granbell 酒店', date:d1, time:'15:00', outTime:'11:00', nights:2, ref:'AB123456', notes:'免費取消到出發前 3 日', booked:true, by:'阿明', members:['阿明','小美','阿傑','Ken'],
       places:{ at:{ location:'', address:'東京都新宿區歌舞伎町 2-14-5', mapUrl:'https://www.google.com/maps/search/?api=1&query=Hotel+Gracery+Shinjuku' } } },
     { id:'b2', type:'hotel', name:'上野 APA 酒店', date:d3, time:'', nights:1, ref:'', notes:'', booked:false, by:'小美', members:['小美','阿明'] },
     { id:'b3', type:'flight', name:'香港 → 東京 CX 500', date:d1, time:'08:30', nights:0, ref:'KX9P2L', notes:'', booked:true, by:'阿明', members:['阿明','小美','阿傑'],
@@ -2803,7 +2803,7 @@ function renderListPanel(mode){
     }).join('');
     const bks = bookingsOn(dateStr).map(r=>{
       const b = r.b, t = bkType(b.type);
-      const lab = b.type==='hotel' ? (r.role==='in' ? '入住' : r.role==='out' ? '退房' : '住') : (b.time||'');
+      const lab = b.type==='hotel' ? (r.role==='in' ? '入住'+(b.time?' '+b.time:'') : r.role==='out' ? '退房'+(b.outTime?' '+b.outTime:'') : '住') : (b.time||'');
       const ms = Array.isArray(b.members) ? b.members : [];
       const who = !ms.length ? '' : (ms.length >= getMembers().length && ms.length>1 ? '全部人' : ms.map(escapeHtml).join('、'));
       return '<div class="lv-bk">' + t.icon + ' ' + (who ? '<b class="lv-bkw">' + who + '：</b>' : '') + escapeHtml(lab) + ' ' + escapeHtml(b.name||t.label) + '</div>';
@@ -5300,7 +5300,7 @@ function bkWhen(b){
   if(!b.date) return '未填日期';
   if(b.type==='hotel'){
     const n = Math.max(1, +b.nights||1);
-    return `📅 入住 ${bkMD(b.date)}${b.time?' '+escapeHtml(b.time):''} → 退房 ${bkMD(addDays(b.date, n))} · <b>${n} 晚</b>`;
+    return `📅 入住 ${bkMD(b.date)}${b.time?' '+escapeHtml(b.time):''} → 退房 ${bkMD(addDays(b.date, n))}${b.outTime?' '+escapeHtml(b.outTime):''} · <b>${n} 晚</b>`;
   }
   return `📅 ${bkMD(b.date)}${b.time?' · 🕒 <b>'+escapeHtml(b.time)+'</b>':''}`;
 }
@@ -5309,11 +5309,18 @@ function bkItemDuration(b){ return b.type==='hotel' ? 30 : (b.type==='flight' ? 
 function bkItemNotes(b){ return [b.ref ? '訂單：'+b.ref : '', b.notes||''].filter(Boolean).join('\n'); }
 /* 預訂自動上時間表：有日期＋時間＋剔咗成員、而且未手動加入行程嘅預訂 */
 function bkAutoFor(dateStr){
-  return bookings.filter(b=> b.date===dateStr && b.time && Array.isArray(b.members) && b.members.length && !bkInItinerary(b)).map(b=>{
-    const pl = bkItemPlace(b);
-    return { id:'bk:'+b.id, autoBk:b.id, title:bkItemTitle(b), date:b.date, time:b.time, duration:bkItemDuration(b),
-      location:pl.location, address:pl.address, mapUrl:pl.mapUrl, notes:bkItemNotes(b), photos:[], tag:bkType(b.type).label, color:'', owner:b.by||'', participants:b.members.slice(), autoWho:b.members.slice() };
+  const out = [];
+  bookings.forEach(b=>{
+    if(!Array.isArray(b.members) || !b.members.length || bkInItinerary(b)) return;
+    const mk = (isOut)=>{
+      const pl = bkItemPlace(b), t = isOut ? b.outTime : b.time;
+      return { id:'bk:'+b.id, autoBk:b.id, title: isOut ? '🏨 退房 '+(b.name||'酒店') : bkItemTitle(b), date:dateStr, time:t, duration: isOut ? 30 : bkItemDuration(b),
+        location:pl.location, address:pl.address, mapUrl:pl.mapUrl, notes:bkItemNotes(b), photos:[], tag:bkType(b.type).label, color:'', owner:b.by||'', participants:b.members.slice(), autoWho:b.members.slice() };
+    };
+    if(b.date===dateStr && b.time) out.push(mk(false));
+    if(b.type==='hotel' && b.outTime && b.date && addDays(b.date, Math.max(1,+b.nights||1))===dateStr) out.push(mk(true));
   });
+  return out;
 }
 function bkInItinerary(b){ return groupItems.some(x=>x.fromBooking===b.id) || personalItems.some(x=>x.fromBooking===b.id); }
 function sortedBookings(){
@@ -5328,12 +5335,13 @@ function bookingsOn(dateStr){
       for(let i=0;i<=n;i++){ if(addDays(b.date,i)===dateStr) out.push({ b, role: i===0 ? 'in' : (i===n ? 'out' : 'stay') }); }
     } else if(b.date===dateStr) out.push({ b, role:'one' });
   });
-  out.sort((x,y)=> (x.b.time||'99:99').localeCompare(y.b.time||'99:99'));
+  const rt = r=> (r.role==='out' ? r.b.outTime : r.b.time) || '99:99';
+  out.sort((x,y)=> rt(x).localeCompare(rt(y)));
   return out;
 }
 function bkChipHtml(r){
   const b = r.b, t = bkType(b.type);
-  const lab = b.type==='hotel' ? (r.role==='in' ? '入住' : r.role==='out' ? '退房' : '住') : (b.time||'');
+  const lab = b.type==='hotel' ? (r.role==='in' ? '入住'+(b.time?' '+b.time:'') : r.role==='out' ? '退房'+(b.outTime?' '+b.outTime:'') : '住') : (b.time||'');
   const mem = Array.isArray(b.members) ? `<span class="bk-n">👥${b.members.length}</span>` : '';
   return `<button type="button" class="bk-day-chip ${b.booked?'ok':'todo'} role-${r.role}" data-bid="${b.id}" title="${escapeHtml(b.name||'')}${Array.isArray(b.members)?'｜'+escapeHtml(b.members.join('、')):''}"><span class="bk-ic">${t.icon}</span><span class="bk-tx">${lab?lab+' ':''}${escapeHtml(b.name||t.label)}</span>${mem}</button>`;
 }
@@ -5598,7 +5606,7 @@ function renderBookingsPanel(){
     let when = '';
     if(b.type==='hotel'){
       const n = Math.max(1, +b.nights||1);
-      when = `📅 入住 ${bkMD(b.date)}${b.time?' '+escapeHtml(b.time):''} → 退房 ${bkMD(addDays(b.date, n))} · <b>${n} 晚</b>`;
+      when = `📅 入住 ${bkMD(b.date)}${b.time?' '+escapeHtml(b.time):''} → 退房 ${bkMD(addDays(b.date, n))}${b.outTime?' '+escapeHtml(b.outTime):''} · <b>${n} 晚</b>`;
     }else{
       when = `📅 ${bkMD(b.date)}${b.time?' · 🕒 <b>'+escapeHtml(b.time)+'</b>':''}`;
     }
@@ -5666,7 +5674,7 @@ function openBookingModal(existing){
           <div class="field"><label id="b-date-l">日期</label><input type="date" id="b-date" value="${ex ? (ex.date||'') : (trip && trip.startDate || '')}"></div>
           <div class="field"><label id="b-time-l">時間</label><input type="time" id="b-time" value="${ex ? (ex.time||'') : ''}"></div>
         </div>
-        <div class="field" id="b-nights-w"><label>住幾多晚</label><input type="number" id="b-nights" min="1" max="30" value="${ex && ex.nights ? ex.nights : 1}"></div>
+        <div class="bk-grid" id="b-nights-w"><div class="field"><label>住幾多晚</label><input type="number" id="b-nights" min="1" max="30" value="${ex && ex.nights ? ex.nights : 1}"></div><div class="field"><label>退房時間（可留空）</label><input type="time" id="b-outtime" value="${ex ? (ex.outTime||'') : ''}"></div></div>
         <div class="field"><label>訂單編號（可留空）</label><input type="text" id="b-ref" value="${ex ? escapeHtml(ex.ref||'') : ''}"></div>
         <div class="field"><label>備註（可留空）</label><textarea id="b-notes" placeholder="例如：幾號登機口、免費取消限期…">${ex ? escapeHtml(ex.notes||'') : ''}</textarea></div>
         <div class="field"><label>地點 · Google Map（可留空，填咗可以喺地圖頁睇）</label><div id="b-places"></div></div>
@@ -5767,6 +5775,7 @@ function openBookingModal(existing){
       type, name, places,
       date: overlay.querySelector('#b-date').value,
       time: overlay.querySelector('#b-time').value,
+      outTime: type==='hotel' ? overlay.querySelector('#b-outtime').value : '',
       nights: type==='hotel' ? Math.max(1, Math.min(30, parseInt(overlay.querySelector('#b-nights').value)||1)) : 0,
       ref: overlay.querySelector('#b-ref').value.trim(),
       notes: overlay.querySelector('#b-notes').value.trim(),
