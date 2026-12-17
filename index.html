@@ -835,6 +835,7 @@
   .bd-w button{flex:1; padding:6px 4px; border:1.5px solid var(--line-strong); border-radius:10px; background:#fff; font-size:12px; font-weight:700; cursor:pointer;}
   .bd-w button.on{background:var(--ink); color:#fff; border-color:var(--ink);}
 
+  .lv-customseg{font-size:11px; color:var(--ink-soft); margin:2px 0 4px;}
   .lv-segtime{cursor:pointer; text-decoration:underline dotted;}
   .lv-inote{margin-top:6px;}
   .lv-iadd{font-size:11px; padding:2px 9px; border-radius:999px; border:1.2px dashed var(--line-strong); background:#fff; color:var(--ink-soft); cursor:pointer;}
@@ -2656,8 +2657,9 @@ function dayHeadInner(f){
 let viewMode = 'board';
 function segDefaults(){ return [{id:'m',n:'早上',t:'06:00'},{id:'n',n:'中午',t:'11:30'},{id:'a',n:'下午',t:'14:00'},{id:'e',n:'晚上',t:'18:00'}]; }
 function adjMin(t){ let m = timeToMins(t || '00:00'); if(m < START_HOUR*60) m += 1440; return m; }
-function getSegs(){
-  const a = (trip && Array.isArray(trip.segs) && trip.segs.length) ? trip.segs : segDefaults();
+function getSegs(date){
+  const ov = date && trip && trip.segsByDay && trip.segsByDay[date];
+  const a = (Array.isArray(ov) && ov.length) ? ov : ((trip && Array.isArray(trip.segs) && trip.segs.length) ? trip.segs : segDefaults());
   return a.map(x=>({ id:x.id, n:x.n, t:x.t })).sort((x,y)=> adjMin(x.t)-adjMin(y.t));
 }
 function segIdxOf(time, segs){
@@ -2725,7 +2727,7 @@ function lvItemHtml(cfg){
     '</div></div>';
 }
 function lvDayText(dateStr, idx, mode){
-  const d = parseDate(dateStr), segs = getSegs();
+  const d = parseDate(dateStr), segs = getSegs(dateStr);
   const out = ['Day ' + (idx+1) + ' - ' + (d.getMonth()+1) + '.' + d.getDate() + ' (' + DOW[d.getDay()] + ')'];
   const top = dayNote(dateStr, 'top'); if(top) out.push(top);
   const allC = buildDayItems(mode, dateStr).filter(c=> c.type!=='transit').sort((a,b)=> adjMin(a.time)-adjMin(b.time));
@@ -2780,8 +2782,9 @@ function renderListPanel(mode){
   const mount = document.getElementById('scope-content');
   if(!mount) return;
   cardRegistry = {};
-  const dates = tripDates(), segs = getSegs();
+  const dates = tripDates();
   const days = dates.map((dateStr, idx)=>{
+    const segs = getSegs(dateStr), custom = !!(trip.segsByDay && trip.segsByDay[dateStr]);
     const d = parseDate(dateStr);
     const allCfgs = buildDayItems(mode, dateStr).slice().sort((a,b)=> adjMin(a.time)-adjMin(b.time));
     const cfgs = allCfgs;   // 後備活動留喺自己時段內（灰色顯示）
@@ -2795,7 +2798,7 @@ function renderListPanel(mode){
       const hidden = !has && !n;
       if(hidden) chips.push('<button type="button" class="lv-chip" data-date="' + dateStr + '" data-nk="' + x.id + '">' + escapeHtml(segLabel(segs, i)) + '</button>');
       return '<div class="lv-seg' + (hidden ? ' lv-hid' : '') + '" data-date="' + dateStr + '" data-nk="' + x.id + '">' +
-        '<div class="lv-seghead">' + ((x.n||'').trim() ? '<span>' + escapeHtml(x.n) + '</span>' : '') + '<em class="lv-segtime" title="撳呢度改時段">' + segRange(segs, i) + ' ✎</em>' +
+        '<div class="lv-seghead">' + ((x.n||'').trim() ? '<span>' + escapeHtml(x.n) + '</span>' : '') + '<em class="lv-segtime" data-date="' + dateStr + '" title="撳呢度改呢日嘅時段">' + segRange(segs, i) + ' ✎</em>' +
           (has && !n ? '<button type="button" class="lv-add" data-date="' + dateStr + '" data-nk="' + x.id + '">＋ 加字</button>' : '') + '</div>' +
         buckets[i].map(lvItemHtml).join('') +
         '<div class="lv-segnote' + (n ? '' : ' lv-hid') + '">' + lvTa(dateStr, x.id, n) + '</div>' +
@@ -2811,6 +2814,7 @@ function renderListPanel(mode){
     return '<section class="lv-day" data-date="' + dateStr + '" data-idx="' + idx + '">' +
       '<div class="lv-dayhead"><div class="lv-dname"><b>Day ' + (idx+1) + '</b> · ' + (d.getMonth()+1) + '.' + d.getDate() + '（週' + DOW[d.getDay()] + '）</div>' +
         '<button type="button" class="lv-copy" data-date="' + dateStr + '" data-idx="' + idx + '">📤 複製</button></div>' +
+      (custom ? '<div class="lv-customseg">⏱ 呢日有自己嘅時段</div>' : '') +
       bks +
       '<div class="lv-top' + (topNote ? '' : ' lv-hid') + '" data-nk="top">' + lvTa(dateStr, 'top', topNote) + '</div>' +
       segHtml +
@@ -2878,19 +2882,22 @@ function renderListPanel(mode){
     };
   });
   const sg = document.getElementById('seg-btn');
-  if(sg) sg.onclick = openSegModal;
-  mount.querySelectorAll('.lv-segtime').forEach(el=>{ el.onclick = openSegModal; });
+  if(sg) sg.onclick = ()=> openSegModal();
+  mount.querySelectorAll('.lv-segtime').forEach(el=>{ el.onclick = ()=> openSegModal(el.dataset.date); });
 }
-function openSegModal(){
-  let rows = getSegs().map(x=> Object.assign({}, x));
+function openSegModal(date){
+  let rows = getSegs(date).map(x=> Object.assign({}, x));
+  const dIdx = date ? tripDates().indexOf(date) : -1;
+  let applyAll = !date;
   const overlay = document.createElement('div');
   overlay.className = 'overlay';
   const draw = ()=>{
-    overlay.innerHTML = '<div class="modal"><div class="modal-head"><h3>分段時間</h3><button class="modal-close">✕</button></div><div class="modal-body">' +
+    overlay.innerHTML = '<div class="modal"><div class="modal-head"><h3>' + (date ? '分段時間 · Day ' + (dIdx+1) + '（' + date.slice(5).replace('-','/') + '）' : '分段時間 · 所有日子') + '</h3><button class="modal-close">✕</button></div><div class="modal-body">' +
       '<div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;">每段由你填嘅時間開始，去到下一段開始為止。名稱可以留空，會用時間做名。全隊共用。</div>' +
+      (date ? '<div class="field" style="margin-bottom:8px;"><div class="priority-radio"><label><input type="checkbox" id="seg-all" ' + (applyAll?'checked':'') + '>套用到所有日子（唔剔 = 只改呢一日）</label></div></div>' : '') +
       '<div class="dn-quick" style="margin-bottom:10px;"><button type="button" class="lv-chip seg-preset" data-p="def">早午晚</button><button type="button" class="lv-chip seg-preset" data-p="2">每 2 小時</button><button type="button" class="lv-chip seg-preset" data-p="3">每 3 小時</button><button type="button" class="lv-chip seg-preset" data-p="4">每 4 小時</button></div>' +
       rows.map((x,i)=>'<div class="seg-row"><input type="text" class="seg-n" data-i="' + i + '" maxlength="8" value="' + escapeHtml(x.n) + '" placeholder="名稱（可留空）"><input type="time" class="seg-t" data-i="' + i + '" value="' + x.t + '"><button type="button" class="ghost-btn seg-del" data-i="' + i + '">✕</button></div>').join('') +
-      '<div class="modal-actions" style="margin-top:6px;"><button type="button" class="ghost-btn" id="seg-add">＋ 加一段</button><button type="button" class="ghost-btn" id="seg-reset">還原預設</button></div>' +
+      '<div class="modal-actions" style="margin-top:6px;"><button type="button" class="ghost-btn" id="seg-add">＋ 加一段</button><button type="button" class="ghost-btn" id="seg-reset">' + (date ? '還原成統一時段' : '還原預設') + '</button></div>' +
       '<div class="modal-actions"><button type="button" class="ghost-btn" id="seg-cancel">取消</button><button type="button" class="primary-btn" id="seg-save">儲存</button></div></div></div>';
     const keep = ()=>{
       overlay.querySelectorAll('.seg-n').forEach(el=>{ rows[+el.dataset.i].n = el.value; });
@@ -2900,7 +2907,11 @@ function openSegModal(){
     overlay.querySelector('#seg-cancel').onclick = ()=> overlay.remove();
     overlay.querySelectorAll('.seg-del').forEach(b=>{ b.onclick = ()=>{ keep(); if(rows.length<=1){ toast('最少要有一段'); return; } rows.splice(+b.dataset.i, 1); draw(); }; });
     overlay.querySelector('#seg-add').onclick = ()=>{ keep(); rows.push({ id: uid(), n: '新時段', t: '20:00' }); draw(); };
-    overlay.querySelector('#seg-reset').onclick = ()=>{ rows = segDefaults(); draw(); };
+    const sa = overlay.querySelector('#seg-all'); if(sa) sa.onchange = ()=>{ applyAll = sa.checked; };
+    overlay.querySelector('#seg-reset').onclick = async ()=>{
+      if(date && trip.segsByDay && trip.segsByDay[date]){ delete trip.segsByDay[date]; if(!Object.keys(trip.segsByDay).length) delete trip.segsByDay; await sset('trip-config', trip, true); overlay.remove(); renderApp(); return; }
+      rows = segDefaults(); draw();
+    };
     overlay.querySelectorAll('.seg-preset').forEach(b=>{
       b.onclick = ()=>{
         keep();
@@ -2914,7 +2925,8 @@ function openSegModal(){
     overlay.querySelector('#seg-save').onclick = async ()=>{
       keep();
       const out = rows.map(x=>({ id:x.id, n:(x.n||'').trim(), t:x.t || '12:00' }));
-      trip.segs = out;
+      if(date && !applyAll){ trip.segsByDay = Object.assign({}, trip.segsByDay || {}); trip.segsByDay[date] = out; }
+      else { trip.segs = out; if(date) delete trip.segsByDay; }
       await sset('trip-config', trip, true);
       overlay.remove();
       renderApp();
